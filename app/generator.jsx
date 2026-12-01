@@ -9,7 +9,7 @@ import {templateFormat} from '@/lib/template-art.mjs';
 import { composePrint, defaultPrint, printGeometry } from '@/lib/printing.mjs';
 
 export const defaultConfig = (kind,store='') => ({kind,store,dynamic:'Preço único',template:builtins[0].id,format:'A4',landscape:false,
-  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:6});
+  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',descriptionColor:'',priceColor:'#e52421',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:6});
 export function Generator({kind,data,commit,requireAccount,notify,go,selection,selectionBatch,initialTemplate,onGenerate}) {
   const [requested,setCfg]=useState(()=>({...defaultConfig(kind),template:initialTemplate||builtins[0].id}));
   const [selected,setSelected]=useState(new Set(selection));
@@ -92,6 +92,8 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
       {kind==='leaflet'&&!comboDeal&&<Field label="Produtos por página"><input type="number" min="1" max="30" value={cfg.perPage} onChange={e=>patch({perPage:Number(e.target.value)})}/></Field>}
       <Field label="Fonte da descrição"><Select options={fonts.map(f=>f.name)} value={cfg.descFont} placeholder="Fonte do modelo" onChange={descFont=>patch({descFont})}/></Field>
       <Field label="Fonte do preço"><Select options={fonts.map(f=>f.name)} value={cfg.priceFont} placeholder="Fonte do modelo" onChange={priceFont=>patch({priceFont})}/></Field>
+      <Field label="Cor da descrição"><input type="color" value={cfg.descriptionColor||template.descriptionColor||template.ink} onChange={e=>patch({descriptionColor:e.target.value})}/></Field>
+      <Field label="Cor do preço"><input type="color" value={cfg.priceColor||'#e52421'} onChange={e=>patch({priceColor:e.target.value})}/></Field>
       <Field label="Modelo de splash"><Select options={splashes} value={cfg.shape} onChange={shape=>patch({shape})}/></Field>
     </div>
     {(quantityDeal||comboDeal)&&<div className="artworkInfo promotionOptions">
@@ -227,7 +229,6 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const [layout,setLayout]=useState('grid');
   const [zoom,setZoom]=useState(275);
   const [max,setMax]=useState(36);
-  const [bulk,setBulk]=useState({scope:'Todos',keep:true, descFont:'Bangers',priceFont:'Anton',splashPrice:true,splashDesc:false,shape:splashes[0],color:'#ffad24'});
   const [exporter,setExporter]=useState(null);
   const [exportError,setExportError]=useState('');
   const [printPreview,setPrintPreview]=useState(null);
@@ -242,6 +243,9 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const batchRef=useRef(batch);
   batchRef.current=batch;
   const {items,config}=batch;
+  const [bulk,setBulk]=useState(()=>({scope:'Todos',keep:true,descFont:'Bangers',priceFont:'Anton',
+    descriptionColor:items[0]?.style?.descriptionColor||items[0]?.template?.ink||'#211b29',
+    priceColor:items[0]?.style?.priceColor||'#e52421',splashPrice:true,splashDesc:false,shape:splashes[0],color:'#ffad24'}));
   const selectedItems=items.filter(p=>selected.has(p.id));
   const all=items.length>0&&selectedItems.length===items.length;
   const current=items.find(p=>p.id===editing);
@@ -348,10 +352,12 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
       <Field label="Aplicar em"><Select value={bulk.scope} options={['Todos','Selecionados']} onChange={scope=>setBulk({...bulk,scope})}/></Field>
       <Field label="Fonte da descrição"><Select value={bulk.descFont} options={fontOptions} onChange={descFont=>setBulk({...bulk,descFont})}/></Field>
       <Field label="Fonte do preço"><Select value={bulk.priceFont} options={fontOptions} onChange={priceFont=>setBulk({...bulk,priceFont})}/></Field>
+      <Field label="Cor da descrição"><input type="color" value={bulk.descriptionColor} onChange={e=>setBulk({...bulk,descriptionColor:e.target.value})}/></Field>
+      <Field label="Cor do preço"><input type="color" value={bulk.priceColor} onChange={e=>setBulk({...bulk,priceColor:e.target.value})}/></Field>
       <Field label="Splash"><Select value={bulk.shape} options={splashes} onChange={shape=>setBulk({...bulk,shape})}/></Field>
     </div>
     <div className="groupChecks inlineChecks"><Check checked={bulk.splashPrice} onChange={e=>setBulk({...bulk,splashPrice:e.target.checked})}>Atrás do preço</Check><Check checked={bulk.splashDesc} onChange={e=>setBulk({...bulk,splashDesc:e.target.checked})}>Atrás da descrição</Check><Check checked={bulk.keep} onChange={e=>setBulk({...bulk,keep:e.target.checked})}>Preservar ajustes individuais</Check><input type="color" value={bulk.color} aria-label="Cor do splash em lote" disabled={bulk.shape===brushSplash} onChange={e=>setBulk({...bulk,color:e.target.value})}/></div>
-    <div className="actions"><Button onClick={()=>applying({descFont:bulk.descFont,priceFont:bulk.priceFont})}>Aplicar fontes</Button><Button icon={Sparkles} onClick={()=>applying({splashPrice:bulk.splashPrice,splashDesc:bulk.splashDesc,shape:bulk.shape,color:bulk.color})}>Aplicar splash</Button><Button onClick={()=>applying({splashPrice:false,splashDesc:false})}>Remover splash</Button><Button icon={RotateCcw} onClick={()=>applying({splashPrice:config.splashPrice,splashDesc:config.splashDesc,shape:config.shape,color:config.color})}>Restaurar splash do lote</Button></div>
+    <div className="actions"><Button onClick={()=>applying({descFont:bulk.descFont,priceFont:bulk.priceFont})}>Aplicar fontes</Button><Button onClick={()=>applying({descriptionColor:bulk.descriptionColor,priceColor:bulk.priceColor})}>Aplicar cores</Button><Button icon={Sparkles} onClick={()=>applying({splashPrice:bulk.splashPrice,splashDesc:bulk.splashDesc,shape:bulk.shape,color:bulk.color})}>Aplicar splash</Button><Button onClick={()=>applying({splashPrice:false,splashDesc:false})}>Remover splash</Button><Button icon={RotateCcw} onClick={()=>applying({splashPrice:config.splashPrice,splashDesc:config.splashDesc,shape:config.shape,color:config.color})}>Restaurar splash do lote</Button></div>
     <div className="batchScale">
       <strong>Tamanho em lote</strong>
       <div className="batchScaleGrid">{scaleGroups.map(([label,fields])=><div className="batchScaleControl" key={label}>
@@ -385,7 +391,9 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   {items.length>max&&<div className="loadMore"><Button onClick={()=>setMax(max+36)}>Ver mais {Math.min(36,items.length-max)} cartazes</Button><small>{max} de {items.length}</small></div>}
   {current&&<Modal wide title="Ajustes do cartaz" onClose={()=>setEditing('')}>
     <div className="advancedPoster"><PosterPositionEditor poster={current} config={config} onPosition={(key,offset)=>movePrice(current,key,offset)}/><div>
-      <div className="formGrid two"><Field label="Fonte da descrição"><Select value={effectiveStyle(current).descFont} onChange={descFont=>individual(current,{descFont})} options={fontOptions}/></Field><Field label="Fonte do preço"><Select value={effectiveStyle(current).priceFont} onChange={priceFont=>individual(current,{priceFont})} options={fontOptions}/></Field></div>
+      <div className="formGrid two"><Field label="Fonte da descrição"><Select value={effectiveStyle(current).descFont} onChange={descFont=>individual(current,{descFont})} options={fontOptions}/></Field><Field label="Fonte do preço"><Select value={effectiveStyle(current).priceFont} onChange={priceFont=>individual(current,{priceFont})} options={fontOptions}/></Field>
+        <Field label="Cor da descrição"><input type="color" value={effectiveStyle(current).descriptionColor||current.template.ink} onChange={e=>individual(current,{descriptionColor:e.target.value})}/></Field>
+        <Field label="Cor do preço"><input type="color" value={effectiveStyle(current).priceColor||'#e52421'} onChange={e=>individual(current,{priceColor:e.target.value})}/></Field></div>
       <p className="artworkHint">Preço completo ajusta R$, valor, vírgula e centavos na mesma proporção.</p>
       <div className="typeControls">{advancedSizes.map(key=><Stepper key={key} label={sizeLabels[key]} min={key==='description'?14:8} max={key==='price'?maxPriceSize:300} value={effectiveStyle(current).sizes[key]} onChange={value=>editSize(current,key,value)} onReset={()=>resetSize(current,key)}/>)}</div>
       <div className="formGrid two"><Field label="Modelo de splash"><Select value={effectiveStyle(current).shape} onChange={shape=>individual(current,{shape})} options={splashes}/></Field>
