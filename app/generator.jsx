@@ -274,7 +274,14 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   function applying(patch) {
     const targets=ids();
     if(!targets.size){notify('Selecione pelo menos um cartaz.',true);return;}
-    if(bulk.keep)change(items=>items.map(item=>targets.has(item.id)?{...item,style:{...item.style,...patch}}:item));
+    if(bulk.keep)change(items=>items.map(item=>{
+      if(!targets.has(item.id))return item;
+      const overrides={...item.overrides};
+      // O ajuste aplicado deve vencer uma configuração antiga do mesmo campo,
+      // mantendo os demais ajustes individuais do cartaz (posição, tamanho etc.).
+      for(const key of Object.keys(patch))delete overrides[key];
+      return {...item,style:{...item.style,...patch},overrides};
+    }));
     else apply(targets,patch,true);
     notify('Configuração aplicada a '+targets.size+' cartaz(es).');
   }
@@ -356,14 +363,14 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
       <Field label="Cor do preço"><input type="color" value={bulk.priceColor} onChange={e=>setBulk({...bulk,priceColor:e.target.value})}/></Field>
       <Field label="Splash"><Select value={bulk.shape} options={splashes} onChange={shape=>setBulk({...bulk,shape})}/></Field>
     </div>
-    <div className="groupChecks inlineChecks"><Check checked={bulk.splashPrice} onChange={e=>setBulk({...bulk,splashPrice:e.target.checked})}>Atrás do preço</Check><Check checked={bulk.splashDesc} onChange={e=>setBulk({...bulk,splashDesc:e.target.checked})}>Atrás da descrição</Check><Check checked={bulk.keep} onChange={e=>setBulk({...bulk,keep:e.target.checked})}>Preservar ajustes individuais</Check><input type="color" value={bulk.color} aria-label="Cor do splash em lote" disabled={bulk.shape===brushSplash} onChange={e=>setBulk({...bulk,color:e.target.value})}/></div>
+    <div className="groupChecks inlineChecks"><Check checked={bulk.splashPrice} onChange={e=>setBulk({...bulk,splashPrice:e.target.checked})}>Atrás do preço</Check><Check checked={bulk.splashDesc} onChange={e=>setBulk({...bulk,splashDesc:e.target.checked})}>Atrás da descrição</Check><Check checked={bulk.keep} onChange={e=>setBulk({...bulk,keep:e.target.checked})}>Preservar demais ajustes individuais</Check><input type="color" value={bulk.color} aria-label="Cor do splash em lote" disabled={bulk.shape===brushSplash} onChange={e=>setBulk({...bulk,color:e.target.value})}/></div>
     <div className="actions"><Button onClick={()=>applying({descFont:bulk.descFont,priceFont:bulk.priceFont})}>Aplicar fontes</Button><Button onClick={()=>applying({descriptionColor:bulk.descriptionColor,priceColor:bulk.priceColor})}>Aplicar cores</Button><Button icon={Sparkles} onClick={()=>applying({splashPrice:bulk.splashPrice,splashDesc:bulk.splashDesc,shape:bulk.shape,color:bulk.color})}>Aplicar splash</Button><Button onClick={()=>applying({splashPrice:false,splashDesc:false})}>Remover splash</Button><Button icon={RotateCcw} onClick={()=>applying({splashPrice:config.splashPrice,splashDesc:config.splashDesc,shape:config.shape,color:config.color})}>Restaurar splash do lote</Button></div>
     <div className="batchScale">
       <strong>Tamanho em lote</strong>
       <div className="batchScaleGrid">{scaleGroups.map(([label,fields])=><div className="batchScaleControl" key={label}>
         <span>{label}</span>
-        <Button aria-label={'Diminuir '+label+' em 10% no lote'} onClick={()=>scaleBatch(label,fields,.9)}>−10%</Button>
-        <Button aria-label={'Aumentar '+label+' em 10% no lote'} onClick={()=>scaleBatch(label,fields,1.1)}>+10%</Button>
+        <Button aria-label={'Diminuir '+label+' em 1% no lote'} onClick={()=>scaleBatch(label,fields,.99)}>−1%</Button>
+        <Button aria-label={'Aumentar '+label+' em 1% no lote'} onClick={()=>scaleBatch(label,fields,1.01)}>+1%</Button>
       </div>)}</div>
     </div>
   </section>
