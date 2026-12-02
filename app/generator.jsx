@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, CheckCircle2, Copy, FileSpreadsheet, Files, Grid2X2, List, Pencil, Plus, Printer, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowDownToLine, CheckCircle2, Copy, FileSpreadsheet, Files, Grid2X2, List, Pencil, Plus, Printer, RotateCcw, Save, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { Button, CanvasPreview, Check, Empty, Field, IconButton, Modal, PageHeading, Select } from './ui';
 import { ProductPicker, storeOptions } from './catalog';
 import { builtins, dimensions, dynamics, effectiveStyle, event, fonts, formats, id, now, parseDate, patchPoster, posterFromProduct, brushSplash, maxPriceSize, pricePieces, primaryPrice, resizePrice, scalePoster, sizeLabels, sizes, splashes, visibleOffer, quantityPromotion, comboPromotion, promotionalProducts } from '@/lib/model.mjs';
@@ -229,6 +229,7 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const [layout,setLayout]=useState('grid');
   const [zoom,setZoom]=useState(275);
   const [max,setMax]=useState(36);
+  const [history,setHistory]=useState([]);
   const [exporter,setExporter]=useState(null);
   const [exportError,setExportError]=useState('');
   const [printPreview,setPrintPreview]=useState(null);
@@ -255,10 +256,18 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const setPrint=(key,value)=>setPrintOptions(old=>({...old,[key]:value}));
   const ids=()=>new Set((bulk.scope==='Selecionados'?selectedItems:batchRef.current.items).map(p=>p.id));
   function change(fn) {
-    const next={...batchRef.current,items:fn(batchRef.current.items)};
+    const previous=batchRef.current;
+    const next={...previous,items:fn(previous.items)};
+    setHistory(old=>[...old.slice(-19),previous]);
     batchRef.current=next;
     onBatch(next);
     storeDraft(next);
+  }
+  function undoChange() {
+    if(!history.length)return;
+    const previous=history[history.length-1];
+    batchRef.current=previous;onBatch(previous);storeDraft(previous);
+    setHistory(old=>old.slice(0,-1));notify('Último ajuste desfeito.');
   }
   function apply(ids,patch,replace=false){change(items=>patchPoster(items,ids,patch,replace));}
   function individual(item,patch){apply(new Set([item.id]),patch);}
@@ -277,8 +286,6 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
     if(bulk.keep)change(items=>items.map(item=>{
       if(!targets.has(item.id))return item;
       const overrides={...item.overrides};
-      // O ajuste aplicado deve vencer uma configuração antiga do mesmo campo,
-      // mantendo os demais ajustes individuais do cartaz (posição, tamanho etc.).
       for(const key of Object.keys(patch))delete overrides[key];
       return {...item,style:{...item.style,...patch},overrides};
     }));
@@ -364,7 +371,7 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
       <Field label="Splash"><Select value={bulk.shape} options={splashes} onChange={shape=>setBulk({...bulk,shape})}/></Field>
     </div>
     <div className="groupChecks inlineChecks"><Check checked={bulk.splashPrice} onChange={e=>setBulk({...bulk,splashPrice:e.target.checked})}>Atrás do preço</Check><Check checked={bulk.splashDesc} onChange={e=>setBulk({...bulk,splashDesc:e.target.checked})}>Atrás da descrição</Check><Check checked={bulk.keep} onChange={e=>setBulk({...bulk,keep:e.target.checked})}>Preservar demais ajustes individuais</Check><input type="color" value={bulk.color} aria-label="Cor do splash em lote" disabled={bulk.shape===brushSplash} onChange={e=>setBulk({...bulk,color:e.target.value})}/></div>
-    <div className="actions"><Button onClick={()=>applying({descFont:bulk.descFont,priceFont:bulk.priceFont})}>Aplicar fontes</Button><Button onClick={()=>applying({descriptionColor:bulk.descriptionColor,priceColor:bulk.priceColor})}>Aplicar cores</Button><Button icon={Sparkles} onClick={()=>applying({splashPrice:bulk.splashPrice,splashDesc:bulk.splashDesc,shape:bulk.shape,color:bulk.color})}>Aplicar splash</Button><Button onClick={()=>applying({splashPrice:false,splashDesc:false})}>Remover splash</Button><Button icon={RotateCcw} onClick={()=>applying({splashPrice:config.splashPrice,splashDesc:config.splashDesc,shape:config.shape,color:config.color})}>Restaurar splash do lote</Button></div>
+    <div className="actions"><Button icon={Undo2} disabled={!history.length} onClick={undoChange}>Desfazer último ajuste</Button><Button onClick={()=>applying({descFont:bulk.descFont,priceFont:bulk.priceFont})}>Aplicar fontes</Button><Button onClick={()=>applying({descriptionColor:bulk.descriptionColor,priceColor:bulk.priceColor})}>Aplicar cores</Button><Button icon={Sparkles} onClick={()=>applying({splashPrice:bulk.splashPrice,splashDesc:bulk.splashDesc,shape:bulk.shape,color:bulk.color})}>Aplicar splash</Button><Button onClick={()=>applying({splashPrice:false,splashDesc:false})}>Remover splash</Button><Button icon={RotateCcw} onClick={()=>applying({splashPrice:config.splashPrice,splashDesc:config.splashDesc,shape:config.shape,color:config.color})}>Restaurar splash do lote</Button></div>
     <div className="batchScale">
       <strong>Tamanho em lote</strong>
       <div className="batchScaleGrid">{scaleGroups.map(([label,fields])=><div className="batchScaleControl" key={label}>
@@ -413,6 +420,7 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
     {printPreview?<div className="printPreview">
       <p className="muted">Use o ícone de impressora da prévia ou abra o PDF no visualizador do navegador.</p>
       {printPreview.warnings>0&&<p className="printNotice" role="status">{printPreview.warnings} arte(s) têm avisos na galeria. Confira a prévia antes de imprimir.</p>}
+      <div className="printGuide"><strong>Para imprimir</strong><ol><li>Confira a prévia do PDF abaixo.</li><li>Clique em <b>Abrir PDF para imprimir</b> ou baixe o arquivo.</li><li>Na janela de impressão, confirme o papel e use a escala de 100%.</li></ol></div>
       <div className="actions printLinks">
         <a className="btn primary" href={printPreview.url} target="_blank" rel="noopener"><Printer size={17}/> Abrir PDF para imprimir</a>
         <a className="btn" href={printPreview.url} download={printPreview.filename}><ArrowDownToLine size={17}/> Baixar PDF</a>

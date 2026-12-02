@@ -3,18 +3,44 @@ import {useState} from 'react';
 import { ArrowDownToLine, Building2, Copy, FileArchive, Files, FolderOpen, Images, Pencil, Plus, Printer, Search, Sparkles, Star, Tags, Trash2, UserRound } from 'lucide-react';
 import {Button, CanvasPreview, Check, Empty, Field, IconButton, ImageInput, Modal, PageHeading, ProductThumb, Select, TemplateCard, imageData} from './ui';
 import {storeOptions} from './catalog';
-import {builtins,campaignStatus,dateLabel,event,fonts,id,now,posterFromProduct,sample,splashes} from '@/lib/model.mjs';
+import {builtins,campaignStatus,dateLabel,empty,event,fonts,id,now,posterFromProduct,sample,splashes} from '@/lib/model.mjs';
 import {download} from '@/lib/graphic.mjs';
 import {a4Artwork,artworkInfo,artworkStart,officialTemplates} from '@/lib/template-art.mjs';
 import {readArtwork} from '@/lib/artwork-upload.mjs';
 
 const cfg={width:210,height:255,unit:'mm',dynamic:'Preço único'};
+const templateCategories=['Todos','Ofertas gerais','Hortifrúti','Açougue','Padaria','Bebidas','Mercearia','Datas especiais','Outros'];
+function templateCategory(template) {
+  const name=(template.name+' '+(template.theme||'')).toLocaleLowerCase('pt-BR');
+  if(/hort|fruta|verdura|legume/.test(name))return 'Hortifrúti';
+  if(/açougue|carne|churrasco|peixe|frios/.test(name))return 'Açougue';
+  if(/padaria|café|caf[eé]/.test(name))return 'Padaria';
+  if(/bebida|cerveja|vinho/.test(name))return 'Bebidas';
+  if(/mercearia|cesta|arroz|massa|limpeza|pet shop/.test(name))return 'Mercearia';
+  if(/natal|ano novo|black|junina|s[aã]o jo[aã]o|p[aá]scoa/.test(name))return 'Datas especiais';
+  if(/oferta|promo|pre[cç]o|economia|feir[aã]o|combos/.test(name))return 'Ofertas gerais';
+  return 'Outros';
+}
+async function inlineBackupAssets(value) {
+  if(typeof value==='string'&&value.startsWith('/api/workspace?asset=')) {
+    const response=await fetch(value,{credentials:'same-origin'});
+    if(!response.ok)throw Error('Não foi possível incluir uma imagem no backup. Entre novamente e tente de novo.');
+    const blob=await response.blob();
+    return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('Não foi possível ler uma imagem do backup.'));reader.readAsDataURL(blob);});
+  }
+  if(Array.isArray(value)){const items=[];for(const item of value)items.push(await inlineBackupAssets(item));return items;}
+  if(value&&typeof value==='object'){const entries=[];for(const [key,item] of Object.entries(value))entries.push([key,await inlineBackupAssets(item)]);return Object.fromEntries(entries);}
+  return value;
+}
 export function Templates({data,commit,notify,useTemplate,requireAccount}) {
   const [edit,setEdit]=useState(null);
   const [importing,setImporting]=useState(false);
   const [error,setError]=useState('');
   const [reading,setReading]=useState(false);
   const [saving,setSaving]=useState(false);
+  const [query,setQuery]=useState('');
+  const [category,setCategory]=useState('Todos');
+  const [onlyFavorites,setOnlyFavorites]=useState(false);
   const artworkMode=importing||!!edit?.artwork;
   const format=a4Artwork(!!edit?.artworkLandscape);
   const imageInfo=edit?.artworkWidth?artworkInfo(edit.artworkWidth,edit.artworkHeight,format.landscape):null;
@@ -52,19 +78,43 @@ export function Templates({data,commit,notify,useTemplate,requireAccount}) {
     if(!window.confirm('Excluir este modelo personalizado? Os lotes existentes serão preservados.'))return;
     if(await commit({...data,templates:data.templates.filter(t=>t.id!==edit.id)})){setEdit(null);notify('Modelo excluído.');}
   }
+  const allTemplates=[...officialTemplates,...data.templates,...builtins.filter(t=>!t.official)];
+  const visibleTemplates=allTemplates.filter(t=>{
+    const matchesText=(t.name+' '+(t.headline||'')+' '+(t.theme||'')).toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR'));
+    return matchesText&&(category==='Todos'||templateCategory(t)===category)&&(!onlyFavorites||data.favorites.includes('template:'+t.id));
+  });
+  const officialVisible=visibleTemplates.filter(t=>officialTemplates.some(o=>o.id===t.id));
+  const personalVisible=visibleTemplates.filter(t=>!officialTemplates.some(o=>o.id===t.id));
+  async function toggleFavorite(template) {
+    if(!requireAccount())return;
+    const key='template:'+template.id;
+    const favorites=data.favorites.includes(key)?data.favorites.filter(value=>value!==key):[...data.favorites,key];
+    if(await commit({...data,favorites}))notify(data.favorites.includes(key)?'Modelo removido dos favoritos.':'Modelo salvo nos favoritos.');
+  }
+  function templateItem(t,index) {
+    return <div className="templateItem" key={t.id}><TemplateCard template={t} index={index} onUse={useTemplate}
+      onEdit={t=>open(t.official?{...t,official:false,name:t.name+' · Cópia'}:{...t,name:builtins.some(b=>b.id===t.id)?t.name+' · Cópia':t.name})}/>
+      <IconButton className="templateFavorite" icon={Star} label={data.favorites.includes('template:'+t.id)?'Remover dos favoritos':'Salvar nos favoritos'} aria-pressed={data.favorites.includes('template:'+t.id)} onClick={()=>toggleFavorite(t)}/>
+    </div>;
+  }
   return <><PageHeading title="Editor de templates" subtitle="Explore modelos e personalize a identidade das suas ofertas."><Button icon={Images} onClick={()=>open({...builtins[0],id:'',name:'',bg:'#ffffff',ink:'#211b29',
       headline:'',descFont:'Poppins',artworkLandscape:false,contentStart:.27},true)}>Importar arte</Button>
       <Button icon={Plus} variant="primary" onClick={()=>open({...builtins[0],id:'',name:'Novo modelo'})}>Novo modelo</Button></PageHeading>
-    <section className="module-section">
+    <section className="panel templateFilters" aria-label="Filtros de modelos">
+      <label className="search"><Search size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar por nome ou tema" aria-label="Buscar modelos"/></label>
+      <Select options={templateCategories} value={category} onChange={setCategory}/>
+      <Check checked={onlyFavorites} onChange={e=>setOnlyFavorites(e.target.checked)}>Só favoritos</Check>
+      <span className="countLabel">{visibleTemplates.length} modelo(s)</span>
+    </section>
+    {officialVisible.length>0&&<section className="module-section">
       <div className="section-heading"><div><h2>Coleção 3D do site</h2><p>Modelos oficiais disponíveis para todas as contas. As prévias usam produtos de exemplo.</p></div></div>
-      <div className="templateGrid officialTemplateGrid">{officialTemplates.map((t,index)=><TemplateCard key={t.id} template={t} index={index} onUse={useTemplate}
-        onEdit={t=>open({...t,official:false,name:t.name+' · Cópia'})}/>)}</div>
-    </section>
-    <section className="module-section">
+      <div className="templateGrid officialTemplateGrid">{officialVisible.map((t,index)=>templateItem(t,index))}</div>
+    </section>}
+    {personalVisible.length>0&&<section className="module-section">
       <div className="section-heading"><div><h2>Outros modelos</h2></div></div>
-      <div className="templateGrid">{[...data.templates,...builtins.filter(t=>!t.official)].map((t,index)=><TemplateCard key={t.id} template={t} index={index} onUse={useTemplate}
-        onEdit={t=>open({...t,name:builtins.some(b=>b.id===t.id)?t.name+' · Cópia':t.name})}/>)}</div>
-    </section>
+      <div className="templateGrid">{personalVisible.map((t,index)=>templateItem(t,index))}</div>
+    </section>}
+    {!visibleTemplates.length&&<Empty icon={Search} title="Nenhum modelo encontrado" detail="Tente outro termo ou limpe o filtro de favoritos."/>}
     {edit&&<Modal wide title={importing?'Importar arte de cartaz':'Personalizar modelo'} onClose={close}>
       <form onSubmit={save}>
         {error&&<p className="inlineError" role="alert">{error}</p>}
@@ -244,8 +294,34 @@ export function Media({data,commit,notify,requireAccount}) {
     {edit&&<Modal title="Editar imagem" onClose={()=>setEdit(null)}><form onSubmit={save}><div className="formGrid two">{Object.entries({name:'Descrição',ean:'EAN / GTIN',code:'Código interno',brand:'Marca',category:'Categoria'}).map(([key,label])=><Field key={key} label={label}><input required={key==='name'} value={edit[key]} onChange={e=>setEdit({...edit,[key]:e.target.value})}/></Field>)}</div><div className="modalActions"><Button icon={Trash2} onClick={async()=>{if(window.confirm('Excluir imagem da biblioteca?')&&await commit({...data,media:data.media.filter(m=>m.id!==edit.id)}))setEdit(null);}}>Excluir</Button><Button type="submit" variant="primary">Salvar</Button></div></form></Modal>}
   </>;
 }
-export function Account({user,data,requireAccount,go,signOut,section,theme,setTheme}) {
-  if(section==='settings')return <><PageHeading title="Configurações" subtitle="Ajuste a aparência e confira as preferências regionais."/><section className="panel formGrid three"><Field label="Aparência"><Select options={[{value:'light',label:'Claro'},{value:'dark',label:'Escuro'}]} value={theme} onChange={setTheme}/></Field><Field label="Idioma e moeda"><input readOnly value="Português (Brasil) · BRL"/></Field><Field label="Fuso horário"><input readOnly value="America/Fortaleza"/></Field></section></>;
+export function Account({user,data,requireAccount,go,signOut,section,theme,setTheme,commit,notify}) {
+  const [backupBusy,setBackupBusy]=useState(false);
+  async function exportBackup() {
+    if(!requireAccount()||backupBusy)return;
+    setBackupBusy(true);
+    try {
+      const backup={product:'Seu Cartaz Agora',version:1,createdAt:new Date().toISOString(),data:await inlineBackupAssets(data)};
+      const blob=new Blob([JSON.stringify(backup)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);const link=document.createElement('a');
+      link.href=url;link.download='backup-seu-cartaz-agora-'+new Date().toISOString().slice(0,10)+'.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);notify('Cópia de segurança baixada.');
+    } catch(error){notify(error.message||'Não foi possível criar o backup.',true);}
+    finally{setBackupBusy(false);}
+  }
+  async function importBackup(file) {
+    if(!file||!requireAccount())return;
+    if(file.size>200*1024*1024){notify('O arquivo de backup ultrapassa 200 MB.',true);return;}
+    try {
+      const parsed=JSON.parse(await file.text());const restored=parsed?.data||parsed;
+      const keys=Object.keys(empty());
+      if(!restored||typeof restored.company?.name!=='string'||keys.some(key=>key!=='company'&&!Array.isArray(restored[key])))throw Error('Este arquivo não parece ser um backup válido do Seu Cartaz Agora.');
+      if(!window.confirm('Restaurar este backup vai substituir os dados atuais deste espaço de trabalho. Deseja continuar?'))return;
+      if(await commit(restored))notify('Backup restaurado com sucesso.');
+    } catch(error){notify(error.message||'Não foi possível restaurar o backup.',true);}
+  }
+  if(section==='settings')return <><PageHeading title="Configurações" subtitle="Ajuste suas preferências e mantenha uma cópia dos seus dados."/><section className="panel formGrid three"><Field label="Aparência"><Select options={[{value:'light',label:'Claro'},{value:'dark',label:'Escuro'}]} value={theme} onChange={setTheme}/></Field><Field label="Idioma e moeda"><input readOnly value="Português (Brasil) · BRL"/></Field><Field label="Fuso horário"><input readOnly value="America/Fortaleza"/></Field></section>
+    <section className="panel backupPanel module-section"><div><h2>Cópia de segurança</h2><p>Baixe produtos, preços, cartazes, modelos, histórico e imagens. Guarde o arquivo em um local seguro.</p><small>Restaurar um backup substitui os dados atuais deste espaço de trabalho.</small></div><div className="actions"><Button icon={ArrowDownToLine} disabled={!user||backupBusy} onClick={exportBackup}>{backupBusy?'Preparando cópia…':'Baixar backup'}</Button><label className={'btn upload'+((backupBusy||!user)?' disabled':'')}><FolderOpen size={16}/> Restaurar backup<input type="file" accept="application/json,.json" disabled={backupBusy||!user} onChange={e=>{const file=e.target.files?.[0];e.target.value='';importBackup(file);}}/></label></div></section>
+    <section className="panel module-section"><h2>Impressão</h2><p className="muted">Na prévia, confirme o formato da folha e use escala de 100% na janela de impressão. Baixar o PDF também permite imprimir depois.</p></section></>;
   if(section==='admin')return <><PageHeading title="Administração" subtitle="Consulte o uso do seu espaço de trabalho."/><section className="panel">{user?<><ul className="eventList">{[['Empresa',data.company.name],['Lojas cadastradas',data.stores.length],['Produtos',data.products.length],['Lotes salvos',data.batches.length],['Imagens cadastradas',data.media.length]].map(([label,count])=><li key={label}><div><strong>{label}</strong></div><span>{count}</span></li>)}</ul><div className="actions innerHeading"><Button icon={Building2} onClick={()=>go('companies')}>Gerenciar lojas</Button></div></>:<Empty icon={Building2} title="Entre para ver seu espaço"><Button variant="primary" onClick={requireAccount}>Entrar</Button></Empty>}</section></>;
   return <><PageHeading title="Usuários" subtitle="Consulte a conta administradora do espaço."/><section className="panel">{user?<><ul className="eventList"><li><div className="tileIcon blue"><UserRound size={19}/></div><div><strong>{user.name}</strong><small>{user.email || user.phone}</small></div><span className="pill">Administrador</span></li></ul><div className="modalActions"><Button onClick={signOut}>Sair da conta</Button></div></>:<Empty icon={UserRound} title="Nenhuma sessão iniciada"><Button variant="primary" onClick={requireAccount}>Entrar</Button></Empty>}</section></>;
 }

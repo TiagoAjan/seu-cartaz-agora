@@ -47,6 +47,7 @@ export function CanvasPreview({poster,config,posters,example=false,onPriceRegion
   const [failed,setFailed]=useState('');
   const [attempt,retry]=useState(0);
   const [visible,setVisible]=useState(false);
+  const [rendering,setRendering]=useState(false);
   useEffect(()=>{
     const node=ref.current;
     const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){setVisible(true);observer.disconnect();}},{rootMargin:'220px'});
@@ -56,7 +57,7 @@ export function CanvasPreview({poster,config,posters,example=false,onPriceRegion
   useEffect(()=>{
     if(!visible)return;
     let active=true;
-    setFailed('');
+    setFailed('');setRendering(true);
     const canvas=document.createElement('canvas');
     const ratio=config.width/config.height;
     const width=Math.min(820,750*ratio);
@@ -68,15 +69,16 @@ export function CanvasPreview({poster,config,posters,example=false,onPriceRegion
       dest.width=canvas.width;
       dest.height=canvas.height;
       dest.getContext('2d').drawImage(canvas,0,0);
-      setWarning(result.join(' '));
+      setWarning(result.join(' '));setRendering(false);
       onPriceRegions?.(regions);
-    }).catch(error=>{if(active){setWarning('');setFailed(error.message||'Erro ao carregar a arte.');onPriceRegions?.({});}});
+    }).catch(error=>{if(active){setRendering(false);setWarning('');setFailed(error.message||'Erro ao carregar a arte.');onPriceRegions?.({});}});
     return ()=>{active=false;};
   },[poster,config,posters,visible,attempt,onPriceRegions]);
   const assetWarning=warning.includes('Arte de fundo · ');
   return <div className={'canvasPreview'+(example?' example':'')} style={{aspectRatio:config.width+'/'+config.height}}>
     <canvas ref={ref} role="img" aria-label={poster?.product?.name || 'Página de encarte'}/>
     {children}
+    {rendering&&!failed&&<div className="previewLoading" role="status"><span className="loadingDot"/>Preparando prévia…</div>}
     {failed||assetWarning?<div className="previewProblem" role="status">
       <CircleAlert size={17}/><div><strong>{failed?'Erro ao carregar a prévia':'Arte de fundo indisponível'}</strong>
       <p>{failed||warning}</p>{!example&&<Button onClick={()=>retry(attempt+1)}>Tentar novamente</Button>}</div>
@@ -94,15 +96,14 @@ const officialSamples=[
 ];
 export function TemplateCard({template,onUse,onEdit,index=0}) {
   const products=[sample,{name:'Café Tradicional',commercial:'CAFÉ TRADICIONAL',promo:1490,weight:'500 g',unit:'UN'},{name:'Azeite Extra Virgem',commercial:'AZEITE EXTRA VIRGEM',promo:2999,weight:'500 ml',unit:'UN'},{name:'Maçã Fuji',commercial:'MAÇÃ FUJI',promo:699,unit:'KG'}];
-  const exampleProduct=template.exampleProduct||(template.official?officialSamples[index%officialSamples.length]:products[index%products.length]);
-  const [poster]=useState(()=>posterFromProduct(exampleProduct,template,{shape:'Explosão clássica',color:'#ffad20',splashPrice:index===0}));
+  const [poster]=useState(()=>posterFromProduct(template.official?officialSamples[index%officialSamples.length]:products[index%products.length],template,{shape:'Explosão clássica',color:'#ffad20',splashPrice:index===0}));
   const previewTemplate=template.official?{...template,artwork:template.previewArtwork}:template;
   const current={...poster,template:previewTemplate,style:{...poster.style,descFont:template.descFont,priceFont:template.priceFont,
     splashPrice:index===0&&!template.artwork&&!template.theme}};
   const config=template.artwork||template.theme?{...exampleConfig,...a4Artwork(template.artworkLandscape)}:exampleConfig;
   return <article className="templateCard">
     <button type="button" className={'templateArt art'+index%4} onClick={()=>onUse(template)} aria-label={'Usar '+template.name}><CanvasPreview poster={current} config={config} example/></button>
-    <div className="templateMeta"><div><strong>{template.name}</strong><small>{template.official?'Modelo oficial · A4':template.artwork?'Arte importada · A4 '+(template.artworkLandscape?'paisagem':'retrato'):template.theme?'Modelo temático':template.paper?'Econômico · Impressão':'Cartaz promocional'}</small></div>{onEdit?<Button onClick={()=>onEdit(template)}>{template.official?'Personalizar':'Editar'}</Button>:<IconButton icon={FilePlus2} label={'Usar '+template.name} onClick={()=>onUse(template)}/>}</div>
+    <div className="templateMeta"><div><strong>{template.name}</strong><small>{template.official?'PNG oficial · A4':template.artwork?'Arte importada · A4 '+(template.artworkLandscape?'paisagem':'retrato'):template.theme?'Modelo temático':template.paper?'Econômico · Impressão':'Cartaz promocional'}</small></div>{onEdit?<Button onClick={()=>onEdit(template)}>{template.official?'Personalizar':'Editar'}</Button>:<IconButton icon={FilePlus2} label={'Usar '+template.name} onClick={()=>onUse(template)}/>}</div>
   </article>;
 }
 export function ImageInput({onLoad,label='Selecionar imagem',multiple=false}) {

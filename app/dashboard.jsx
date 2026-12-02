@@ -1,5 +1,5 @@
 'use client';
-import { ArrowUpRight, CalendarDays, ChevronRight, Clock3, Files, FileSpreadsheet, LayoutGrid, Package, Plus, Printer, Tags, Zap, Sparkles, PanelsTopLeft, Store, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CalendarDays, CheckCircle2, ChevronRight, Clock3, Files, FileSpreadsheet, LayoutGrid, Package, Plus, Printer, Tags, Zap, Sparkles, PanelsTopLeft, Store, TrendingUp } from 'lucide-react';
 import { Button, Empty, Select, TemplateCard } from './ui';
 import { builtins, campaignStatus, dateLabel, today } from '@/lib/model.mjs';
 
@@ -35,6 +35,14 @@ export default function Dashboard({data,user,go,useTemplate,filter,setFilter,sto
   const active=offers.filter(o=>(!o.start||o.start<=current)&&(!o.end||o.end>=current));
   const deadline=today(new Date(Date.now()+7*86400000));
   const expiring=active.filter(o=>o.end && o.end<=deadline).length;
+  const firstPoster=data.batches.some(b=>b.kind==='poster'&&b.items?.length);
+  const printed=data.events.some(e=>String(e.name||'').toLocaleLowerCase('pt-BR').includes('impress'));
+  const onboarding=[
+    {done:data.products.length>0,title:'Cadastre ou importe produtos',detail:'Tenha descrições e preços prontos para usar.',action:'Abrir produtos',run:()=>go('products')},
+    {done:firstPoster,title:'Gere seu primeiro cartaz',detail:'Escolha um modelo e selecione os produtos.',action:'Criar cartaz',run:()=>go('posters')},
+    {done:printed,title:'Confira a prévia e imprima',detail:'Revise a folha e abra o PDF para imprimir.',action:'Ver lotes',run:()=>go('history')}
+  ];
+  const onboardingDone=onboarding.filter(step=>step.done).length;
   const stats=[
     {icon:Files,title:'Cartazes gerados',value:countFor(()=>true),note:countFor(b=>today(new Date(b.created))===current)+' hoje · '+countFor(b=>today(new Date(b.created)).slice(0,7)===current.slice(0,7))+' no mês',tone:'blue'},
     {icon:Package,title:'Produtos cadastrados',value:store?data.products.filter(p=>listed.some(o=>o.productId===p.id)).length:data.products.length,note:'Catálogo de produtos',tone:'violet'},
@@ -53,6 +61,12 @@ export default function Dashboard({data,user,go,useTemplate,filter,setFilter,sto
       <div className="heroCopy"><div className="heroTag"><Sparkles size={14}/> ESTÚDIO DE OFERTAS</div><h2>Suas ofertas.<br/>Em destaque.</h2><p>Crie, personalize e imprima cartazes profissionais em minutos.</p>
       <div className="actions"><Button icon={Plus} variant="white" onClick={()=>go('posters')}>Criar cartazes</Button><Button icon={FileSpreadsheet} variant="glass" onClick={()=>go('import')}>Importar planilha</Button></div></div>
       <HeroArt/>
+    </section>
+    <section className="quickStart panel" aria-labelledby="quickStartTitle">
+      <div className="quickStartHeading"><div><div className="eyebrow"><span/> GUIA RÁPIDO</div><h2 id="quickStartTitle">Comece em três passos</h2><p>{onboardingDone} de 3 etapas concluídas. Você pode voltar a este guia quando quiser.</p></div><strong className="quickStartProgress">{Math.round(onboardingDone/3*100)}%</strong></div>
+      <div className="quickStartSteps">{onboarding.map((step,index)=><article className={'quickStartStep'+(step.done?' isDone':'')} key={step.title}>
+        <div className="quickStepIcon">{step.done?<CheckCircle2 size={19}/>:<span>{index+1}</span>}</div><div className="quickStepCopy"><strong>{step.title}</strong><small>{step.detail}</small><Button onClick={step.run}>{step.done?'Abrir':step.action}</Button></div>
+      </article>)}</div>
     </section>
     <section className="statsGrid" aria-label="Indicadores">
       {stats.map(({title,value,note,icon:Icon,tone})=><article className="stat" key={title}>
