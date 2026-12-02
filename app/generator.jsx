@@ -285,9 +285,9 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
     if(!targets.size){notify('Selecione pelo menos um cartaz.',true);return;}
     if(bulk.keep)change(items=>items.map(item=>{
       if(!targets.has(item.id))return item;
-      const overrides={...item.overrides};
-      for(const key of Object.keys(patch))delete overrides[key];
-      return {...item,style:{...item.style,...patch},overrides};
+      // Os campos aplicados explicitamente também são gravados nos overrides,
+      // para prevalecer sobre personalizações anteriores desse mesmo campo.
+      return {...item,style:{...item.style,...patch},overrides:{...item.overrides,...patch}};
     }));
     else apply(targets,patch,true);
     notify('Configuração aplicada a '+targets.size+' cartaz(es).');
@@ -361,11 +361,11 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   </PageHeading>
   {pages.length>0&&<details className="panel leafletPreviews" open><summary>Prévia das páginas ({pages.length})</summary><div className="posterGrid" style={{'--poster-size':'240px'}}>{pages.map((page,i)=><article className="posterCard" key={i}><div className="posterTop"><strong>Página {i+1}</strong><div className="actions"><IconButton icon={Printer} label="Imprimir página" onClick={()=>openExport(page,true)}/><IconButton icon={ArrowDownToLine} label="Exportar página" onClick={()=>openExport(page)}/></div></div><CanvasPreview posters={page} config={config}/></article>)}</div></details>}
   <section className="panel batchPanel">
-    <div className="section-heading"><div><h2>Ajustes em lote</h2><p>Aplique fontes e splash aos cartazes escolhidos.</p></div><div className="tileIcon orange"><Sparkles size={21}/></div></div>
+    <div className="section-heading"><div><h2>Ajustes em lote</h2><p>A fonte escolhida é aplicada imediatamente aos cartazes do escopo.</p></div><div className="tileIcon orange"><Sparkles size={21}/></div></div>
     <div className="formGrid four">
       <Field label="Aplicar em"><Select value={bulk.scope} options={['Todos','Selecionados']} onChange={scope=>setBulk({...bulk,scope})}/></Field>
-      <Field label="Fonte da descrição"><Select value={bulk.descFont} options={fontOptions} onChange={descFont=>setBulk({...bulk,descFont})}/></Field>
-      <Field label="Fonte do preço"><Select value={bulk.priceFont} options={fontOptions} onChange={priceFont=>setBulk({...bulk,priceFont})}/></Field>
+      <Field label="Fonte da descrição"><Select value={bulk.descFont} options={fontOptions} onChange={descFont=>{setBulk(old=>({...old,descFont}));applying({descFont});}}/></Field>
+      <Field label="Fonte do preço"><Select value={bulk.priceFont} options={fontOptions} onChange={priceFont=>{setBulk(old=>({...old,priceFont}));applying({priceFont});}}/></Field>
       <Field label="Cor da descrição"><input type="color" value={bulk.descriptionColor} onChange={e=>setBulk({...bulk,descriptionColor:e.target.value})}/></Field>
       <Field label="Cor do preço"><input type="color" value={bulk.priceColor} onChange={e=>setBulk({...bulk,priceColor:e.target.value})}/></Field>
       <Field label="Splash"><Select value={bulk.shape} options={splashes} onChange={shape=>setBulk({...bulk,shape})}/></Field>
