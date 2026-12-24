@@ -239,7 +239,7 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const [printPreview,setPrintPreview]=useState(null);
   const printUrl=printPreview?.url;
   useEffect(()=>()=>{if(printUrl)setTimeout(()=>URL.revokeObjectURL(printUrl),10000);},[printUrl]);
-  const [mode,setMode]=useState(()=>config.socialMediaFlyer?'PNG':'PDF');
+  const [mode,setMode]=useState(()=>batch.config.socialMediaFlyer?'PNG':'PDF');
   const [printOptions,setPrintOptions]=useState(defaultPrint);
   const [resolution,setResolution]=useState('150');
   const [working,setWorking]=useState(null);
