@@ -3,7 +3,7 @@ import {useState} from 'react';
 import { ArrowDownToLine, Building2, Copy, FileArchive, Files, FolderOpen, Images, Pencil, Plus, Printer, Search, Sparkles, Star, Tags, Trash2, UserRound } from 'lucide-react';
 import {Button, CanvasPreview, Check, Empty, Field, IconButton, ImageInput, Modal, PageHeading, ProductThumb, Select, TemplateCard, imageData} from './ui';
 import {storeOptions} from './catalog';
-import {builtins,campaignStatus,dateLabel,empty,event,fonts,id,now,posterFromProduct,sample,splashes} from '@/lib/model.mjs';
+import {builtins,campaignStatus,dateLabel,empty,event,fonts,id,now,normalized,posterFromProduct,sample,splashes} from '@/lib/model.mjs';
 import {download} from '@/lib/graphic.mjs';
 import {a4Artwork,artworkInfo,artworkStart,officialTemplates} from '@/lib/template-art.mjs';
 import {readArtwork} from '@/lib/artwork-upload.mjs';
@@ -265,6 +265,51 @@ export function Media({data,commit,notify,requireAccount}) {
   const [query,setQuery]=useState('');
   const [edit,setEdit]=useState(null);
   const [busy,setBusy]=useState(false);
+  const [matching,setMatching]=useState(false);
+  function bestProduct(name,ean='',code='') {
+    const cleanName=normalized(name);
+    const cleanEan=String(ean||'').replace(/\D/g,'');
+    const cleanCode=normalized(code);
+    if(cleanEan){const exact=data.products.find(p=>String(p.ean||'').replace(/\D/g,'')===cleanEan);if(exact)return exact;}
+    if(cleanCode){const exact=data.products.find(p=>normalized(p.code)===cleanCode);if(exact)return exact;}
+    if(!cleanName)return null;
+    const words=String(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{3,}/g)||[];
+    let best=null,bestScore=0;
+    for(const product of data.products){
+      const label=product.commercial||product.name;
+      const target=normalized(label+' '+product.brand+' '+product.weight);
+      const score=cleanName===normalized(label)?1:(words.length?words.filter(word=>target.includes(normalized(word))).length/words.length:0);
+      if(score>bestScore){best=product;bestScore=score;}
+    }
+    return bestScore>=.6?best:null;
+  }
+  async function associate(media,productId) {
+    const product=data.products.find(p=>p.id===productId);
+    const nextMedia=data.media.map(m=>m.id===media.id?{...m,productId:product?.id||''}:m);
+    const products=data.products.map(p=>{
+      if(p.id===product?.id)return {...p,image:media.image,imageSource:'gallery',imageAttribution:'Imagem da galeria'};
+      if(!product&&p.image===media.image&&p.imageSource==='gallery')return {...p,image:'',imageSource:'',imageAttribution:''};
+      return p;
+    });
+    if(await commit({...data,media:nextMedia,products}))notify(product?'Imagem associada a '+(product.commercial||product.name)+'.':'Associação removida.');
+  }
+  async function matchByName() {
+    if(!requireAccount())return;
+    setMatching(true);let count=0;
+    const used=new Set(data.media.map(m=>m.productId).filter(Boolean));
+    const media=data.media.map(item=>{
+      if(item.productId)return item;
+      const product=bestProduct(item.name,item.ean,item.code);
+      if(!product||product.image||used.has(product.id))return item;
+      used.add(product.id);count++;
+      return {...item,productId:product.id};
+    });
+    const byId=new Map(media.filter(m=>m.productId).map(m=>[m.productId,m]));
+    const products=data.products.map(p=>!p.image&&byId.has(p.id)?{...p,image:byId.get(p.id).image,imageSource:'gallery',imageAttribution:'Imagem da galeria'}:p);
+    try {if(count&&await commit({...data,media,products}))notify(count+' imagem(ns) associada(s) pelo nome.');else notify('Não encontrei novas correspondências. Confira o nome dos arquivos ou associe manualmente.');}
+    catch(error){notify(error.message||'Não foi possível associar as imagens.',true);}
+    finally {setMatching(false);}
+  }
   async function add(files) {
     if(!requireAccount())return;
     setBusy(true);
@@ -274,10 +319,11 @@ export function Media({data,commit,notify,requireAccount}) {
         const image=await imageData(file);
         if([...data.media,...entries].some(m=>m.image===image))continue;
         const name=file.name.replace(/\.[^.]+$/,'');
-        const product=data.products.find(p=>p.ean&&p.ean===name)||data.products.find(p=>p.code&&p.code===name);
-        entries.push({id:id(),name,ean:product?.ean||(/^\d{8,14}$/.test(name)?name:''),code:product?.code||name,brand:product?.brand||'',category:product?.category||'',image});
+        const candidate=bestProduct(name,/^\d{8,14}$/.test(name)?name:'',name);
+        const product=candidate&&!candidate.image?candidate:null;
+        entries.push({id:id(),name,ean:product?.ean||(/^\d{8,14}$/.test(name)?name:''),code:product?.code||name,brand:product?.brand||'',category:product?.category||'',productId:product?.id||'',image});
       }
-      const products=data.products.map(p=>p.image?p:{...p,image:entries.find(m=>(p.ean&&m.ean===p.ean)||(!p.ean&&p.code&&m.code===p.code))?.image||''});
+      const products=data.products.map(p=>p.image?p:{...p,image:entries.find(m=>m.productId===p.id)?.image||'',imageSource:entries.some(m=>m.productId===p.id)?'gallery':p.imageSource,imageAttribution:entries.some(m=>m.productId===p.id)?'Imagem da galeria':p.imageAttribution});
       if(entries.length&&await commit({...data,media:[...entries,...data.media],products}))notify(entries.length+' imagem(ns) adicionada(s).');
       else if(!entries.length)notify('As imagens já estavam cadastradas.');
     } catch(e){notify(e.message,true);}
@@ -285,13 +331,15 @@ export function Media({data,commit,notify,requireAccount}) {
   }
   async function save(e){
     e.preventDefault();
-    if(await commit({...data,media:data.media.map(m=>m.id===edit.id?edit:m)})){setEdit(null);notify('Imagem atualizada.');}
+    const selected=data.products.find(p=>p.id===edit.productId);
+    const products=data.products.map(p=>p.id===selected?.id?{...p,image:edit.image,imageSource:'gallery',imageAttribution:'Imagem da galeria'}:p);
+    if(await commit({...data,products,media:data.media.map(m=>m.id===edit.id?edit:m)})){setEdit(null);notify('Imagem atualizada.');}
   }
   const images=data.media.filter(m=>[m.name,m.ean,m.code,m.brand,m.category].join(' ').toLowerCase().includes(query.toLowerCase()));
-  return <><PageHeading title="Banco de imagens" subtitle="Organize fotos e associe arquivos aos produtos pelo código ou EAN."><ImageInput label={busy?'Enviando…':'Enviar imagens'} onLoad={files=>{if(!busy)add(files);}} multiple/></PageHeading>
-    <section className="panel libraryFilters"><div className="search"><Search size={17}/><input aria-label="Buscar imagens" placeholder="Buscar por nome, marca ou código" value={query} onChange={e=>setQuery(e.target.value)}/></div></section>
-    {images.length?<div className="templateGrid">{images.map(m=><article className="templateCard mediaCard" key={m.id}><ProductThumb src={m.image} name={m.name}/><div className="templateMeta"><div><strong>{m.name}</strong><small>{m.ean||m.code}</small></div><IconButton icon={Pencil} label="Editar imagem" onClick={()=>setEdit(m)}/></div></article>)}</div>:<Empty icon={Images} title="Nenhuma imagem encontrada" detail="Para facilitar a associação automática, use o EAN ou código como nome do arquivo."/>}
-    {edit&&<Modal title="Editar imagem" onClose={()=>setEdit(null)}><form onSubmit={save}><div className="formGrid two">{Object.entries({name:'Descrição',ean:'EAN / GTIN',code:'Código interno',brand:'Marca',category:'Categoria'}).map(([key,label])=><Field key={key} label={label}><input required={key==='name'} value={edit[key]} onChange={e=>setEdit({...edit,[key]:e.target.value})}/></Field>)}</div><div className="modalActions"><Button icon={Trash2} onClick={async()=>{if(window.confirm('Excluir imagem da biblioteca?')&&await commit({...data,media:data.media.filter(m=>m.id!==edit.id)}))setEdit(null);}}>Excluir</Button><Button type="submit" variant="primary">Salvar</Button></div></form></Modal>}
+  return <><PageHeading title="Banco de imagens" subtitle="Envie imagens, associe pelo nome do arquivo ou escolha manualmente o produto correspondente."><Button icon={Search} disabled={matching||!data.media.length} onClick={matchByName}>{matching?'Associando…':'Associar pelo nome'}</Button><ImageInput label={busy?'Enviando…':'Enviar imagens'} onLoad={files=>{if(!busy)add(files);}} multiple/></PageHeading>
+    <section className="panel libraryFilters"><div className="search"><Search size={17}/><input aria-label="Buscar imagens" placeholder="Buscar por nome, marca ou código" value={query} onChange={e=>setQuery(e.target.value)}/></div><span className="muted">A associação automática usa EAN, código e semelhança do nome do arquivo.</span></section>
+    {images.length?<div className="templateGrid">{images.map(m=><article className="templateCard mediaCard" key={m.id}><ProductThumb src={m.image} name={m.name}/><div className="templateMeta"><div><strong>{m.name}</strong><small>{m.ean||m.code||'Sem código'}</small></div><IconButton icon={Pencil} label="Editar imagem" onClick={()=>setEdit(m)}/></div><div className="mediaAssociation"><Field label="Produto associado"><Select value={m.productId||''} placeholder="Escolher produto" options={data.products.map(p=>({value:p.id,label:p.commercial||p.name}))} onChange={value=>associate(m,value)}/></Field></div></article>)}</div>:<Empty icon={Images} title="Nenhuma imagem encontrada" detail="Envie imagens para associar pelo nome ou escolha o produto manualmente."/>}
+    {edit&&<Modal title="Editar imagem" onClose={()=>setEdit(null)}><form onSubmit={save}><div className="formGrid two">{Object.entries({name:'Descrição',ean:'EAN / GTIN',code:'Código interno',brand:'Marca',category:'Categoria'}).map(([key,label])=><Field key={key} label={label}><input required={key==='name'} value={edit[key]} onChange={e=>setEdit({...edit,[key]:e.target.value})}/></Field>)}</div><Field label="Associar ao produto"><Select value={edit.productId||''} placeholder="Escolher produto" options={data.products.map(p=>({value:p.id,label:p.commercial||p.name}))} onChange={productId=>setEdit({...edit,productId})}/></Field><div className="modalActions"><Button icon={Trash2} onClick={async()=>{if(window.confirm('Excluir imagem da biblioteca?')&&await commit({...data,media:data.media.filter(m=>m.id!==edit.id)}))setEdit(null);}}>Excluir</Button><Button type="submit" variant="primary">Salvar</Button></div></form></Modal>}
   </>;
 }
 export function Account({user,data,requireAccount,go,signOut,section,theme,setTheme,commit,notify}) {

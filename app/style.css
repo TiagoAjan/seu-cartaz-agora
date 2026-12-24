@@ -294,6 +294,8 @@ td small{display:block;color:var(--muted)}
 .fontCard{padding:0;overflow:hidden}
 .fontSample{display:grid;place-items:center;text-align:center;min-height:112px;padding:8px;background:var(--subtle);color:var(--brandStrong);font-size:clamp(1.45rem,2.5vw,2.4rem);line-height:1}
 .mediaCard>.productThumb{width:100%;height:112px;border:0;border-radius:0}
+.mediaAssociation{padding:0 10px 10px}
+.mediaAssociation .field{margin:0}
 .campaignProducts{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:180px;overflow:auto;padding-top:8px}
 .pill{padding:3px 8px;background:var(--tint);border-radius:99px;color:var(--brandStrong)!important;font-weight:650}
 .loginLayout{display:grid;grid-template-columns:.9fr 1fr;gap:17px;align-items:stretch}
