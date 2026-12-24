@@ -8,6 +8,34 @@ import { download } from '@/lib/graphic.mjs';
 
 export const storeOptions = data => data.stores.map(s=>({value:s.id,label:s.name}));
 const searchProduct=(p,q)=>[p.name,p.commercial,p.code,p.ean,p.brand,p.category].join(' ').toLowerCase().includes(q.trim().toLowerCase());
+const photoText=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function photoMatch(candidates,product) {
+  const ean=String(product.ean||'').replace(/\D/g,'');
+  const words=photoText(product.commercial||product.name).match(/[a-z0-9]{3,}/g)||[];
+  const scored=(candidates||[]).map(item=>{
+    const code=String(item.code||'').replace(/\D/g,'');
+    const text=photoText(item.name+' '+item.brand);
+    const score=words.length?words.filter(word=>text.includes(word)).length/words.length:0;
+    return {item,score,exact:!!ean&&ean===code};
+  }).sort((a,b)=>Number(b.exact)-Number(a.exact)||b.score-a.score);
+  return scored.find(result=>result.exact||result.score>=.45)?.item;
+}
+export async function findProductPhoto(product,waitForApi=async()=>{}) {
+  if(product.image)return product;
+  const ean=String(product.ean||'').replace(/\D/g,'');
+  const searches=[{q:product.commercial||product.name},...(ean?[{ean}]:[])];
+  for(const params of searches){
+    await waitForApi();
+    try {
+      const response=await fetch('/api/product-images?'+new URLSearchParams(params));const result=await response.json();
+      if(!response.ok)continue;
+      const match=photoMatch(result.products,product);if(!match)continue;
+      const saved=await fetch('/api/product-images',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:match.image})});
+      const payload=await saved.json();if(saved.ok)return {...product,image:payload.data,imageSource:match.source,imageAttribution:match.photographer?`${match.photographer} · Open Food Facts`:'Open Food Facts'};
+    } catch(error) {if(error?.message==='cancelled')throw error;}
+  }
+  return product;
+}
 export function ProductPicker({data,selected,setSelected,batch,setBatch,manage=false,store='',openProduct,removeProduct}) {
   const [query,setQuery]=useState('');
   const [page,setPage]=useState(0);
@@ -100,13 +128,13 @@ export function Products({data,go,openProduct,commit,notify,pick,store}) {
   const [photoBusy,setPhotoBusy]=useState(false);
   const [photoProgress,setPhotoProgress]=useState('');
   async function findMissingPhotos() {
-    const targets=data.products.filter(p=>!p.image&&(!batch||data.imports.find(i=>i.id===batch)?.productIds.includes(p.id))).slice(0,100);
+    const targets=data.products.filter(p=>!p.image&&(!batch||data.imports.find(i=>i.id===batch)?.productIds.includes(p.id))).slice(0,12);
     if(!targets.length){notify(data.products.some(p=>!p.image)?'Nenhum produto sem foto nesse lote.':'Todos os produtos já têm foto.');return;}
-    setPhotoBusy(true);let found=0;const updates=new Map();
+    setPhotoBusy(true);let found=0;const updates=new Map();let lastRequest=0;
+    const waitForApi=async()=>{const wait=Math.max(0,6500-(Date.now()-lastRequest));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));lastRequest=Date.now();};
     try {for(let index=0;index<targets.length;index++){
       const product=targets[index];setPhotoProgress(`Buscando ${index+1} de ${targets.length}…`);
-      try {const ean=String(product.ean||'').replace(/\D/g,'');const response=await fetch('/api/product-images?'+new URLSearchParams(ean?{ean}:{q:product.name}));const result=await response.json();const words=String(product.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]{3,}/g)||[];const match=result.products?.find(candidate=>ean?String(candidate.code||'').replace(/\D/g,'')===ean:(words.filter(word=>String(candidate.name+' '+candidate.brand).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(word)).length/Math.max(words.length,1))>=0.5);if(match){const saved=await fetch('/api/product-images',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:match.image})});const payload=await saved.json();if(saved.ok){updates.set(product.id,{...product,image:payload.data,imageSource:match.source,imageAttribution:match.photographer?`${match.photographer} · Open Food Facts`:'Open Food Facts'});found++;}}}catch{}
-      await new Promise(resolve=>setTimeout(resolve,350));
+      const updated=await findProductPhoto(product,waitForApi);if(updated.image){updates.set(product.id,updated);found++;}
     }
     if(updates.size){const next={...data,products:data.products.map(p=>updates.get(p.id)||p)};if(await commit(next))notify(`${found} foto(s) encontrada(s) e salva(s). Revise os resultados antes de gerar o encarte.`);}
     else notify('Não encontrei fotos para esses produtos. Você pode enviar as imagens manualmente.',true);
@@ -123,7 +151,7 @@ export function Products({data,go,openProduct,commit,notify,pick,store}) {
   }
   return <><PageHeading title="Produtos" subtitle="Organize seu catálogo e mantenha o histórico de preços.">
     <Button icon={FileSpreadsheet} onClick={()=>go('import')}>Importar</Button><Button icon={Plus} variant="primary" onClick={()=>openProduct({})}>Novo produto</Button>
-  </PageHeading><section className="panel tablePanel"><div className="toolbar"><Button icon={Search} disabled={photoBusy} onClick={findMissingPhotos}>{photoBusy?photoProgress:'Buscar fotos grátis para produtos sem imagem'}</Button><span className="muted">Até 100 por vez; a busca é por EAN e depois por nome.</span></div>
+  </PageHeading><section className="panel tablePanel"><div className="toolbar"><Button icon={Search} disabled={photoBusy} onClick={findMissingPhotos}>{photoBusy?photoProgress:'Buscar fotos grátis para produtos sem imagem'}</Button><span className="muted">Busca por nome e EAN, 12 produtos por vez para respeitar o limite gratuito.</span></div>
     {selected.size>0&&<div className="toolbar selectionBar"><Button icon={Plus} variant="primary" onClick={()=>pick(selected)}>Criar cartazes dos selecionados</Button><Button icon={Trash2} onClick={()=>removeProduct([...selected])}>Excluir selecionados</Button></div>}
     <ProductPicker data={data} selected={selected} setSelected={setSelected} batch={batch} setBatch={setBatch} manage store={store} openProduct={openProduct} removeProduct={removeProduct}/>
   </section></>;

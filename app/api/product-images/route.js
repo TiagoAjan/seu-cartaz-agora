@@ -13,7 +13,7 @@ export async function GET(request) {
   let endpoint;
   if (ean) endpoint = `${base}/api/v2/product/${encodeURIComponent(ean)}.json?${params}`;
   else {
-    params.set('search_terms', q);params.set('page_size', '8');params.set('json', '1');
+    params.set('search_terms', q);params.set('search_simple', '1');params.set('action', 'process');params.set('page_size', '8');params.set('json', '1');
     endpoint = `${base}/cgi/search.pl?${params}`;
   }
   try {
@@ -26,10 +26,11 @@ export async function GET(request) {
     const products = (payload.products || (payload.product ? [payload.product] : [])).map(item => {
       const image = item.image_front_url || item.image_url || '';
       if (!image) return null;
-      try { if (new URL(image).hostname !== imageHost) return null; } catch { return null; }
+      let imageUrl;
+      try { imageUrl=new URL(image);if(!['http:','https:'].includes(imageUrl.protocol)||imageUrl.hostname!==imageHost)return null;imageUrl.protocol='https:'; } catch { return null; }
       return {
         code: String(item.code || ''), name: String(item.product_name || 'Produto sem nome'),
-        brand: String(item.brands || ''), quantity: String(item.quantity || ''), image,
+        brand: String(item.brands || ''), quantity: String(item.quantity || ''), image:imageUrl.toString(),
         photographer: Array.isArray(item.photographers_tags) ? item.photographers_tags.map(s => String(s).replace(/^en:/, '')).join(', ') : '',
         source: item.product_url || `https://world.openfoodfacts.org/product/${encodeURIComponent(item.code || '')}`
       };

@@ -2,14 +2,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownToLine, CheckCircle2, Copy, FileSpreadsheet, Files, Grid2X2, List, Pencil, Plus, Printer, RotateCcw, Save, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { Button, CanvasPreview, Check, Empty, Field, IconButton, Modal, PageHeading, Select } from './ui';
-import { ProductPicker, storeOptions } from './catalog';
+import { ProductPicker, findProductPhoto, storeOptions } from './catalog';
 import { builtins, dimensions, dynamics, effectiveStyle, event, fonts, formats, id, now, parseDate, patchPoster, posterFromProduct, brushSplash, maxPriceSize, pricePieces, primaryPrice, resizePrice, scalePoster, sizeLabels, sizes, splashes, visibleOffer, quantityPromotion, comboPromotion, promotionalProducts } from '@/lib/model.mjs';
 import { download, nextFrame, renderExports, splitPages } from '@/lib/graphic.mjs';
 import {templateFormat} from '@/lib/template-art.mjs';
 import { composePrint, defaultPrint, printGeometry } from '@/lib/printing.mjs';
 
 export const defaultConfig = (kind,store='') => ({kind,store,dynamic:'Preço único',template:builtins[0].id,format:kind==='leaflet'?'Instagram Story':'A4',landscape:false,
-  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',descriptionColor:'',priceColor:'#e52421',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:6,socialMediaFlyer:kind==='leaflet',socialTheme:'vermelho-amarelo'});
+  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',descriptionColor:'',priceColor:'#e52421',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:12,socialMediaFlyer:kind==='leaflet',socialTheme:'vermelho-amarelo'});
 export function Generator({kind,data,commit,requireAccount,notify,go,selection,selectionBatch,initialTemplate,onGenerate}) {
   const [requested,setCfg]=useState(()=>({...defaultConfig(kind),template:initialTemplate||builtins[0].id}));
   const [selected,setSelected]=useState(new Set(selection));
@@ -53,21 +53,37 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
     if(missing.length&&!window.confirm(missing.length+' produto(s) não têm preço para a dinâmica selecionada. Gerar com a indicação SEM PREÇO?'))return;
     const signal={cancelled:false};
     token.current=signal;
-    setJob({done:0,total:snapshot.length});
+    setJob({done:0,total:snapshot.length,label:cfg.socialMediaFlyer?'Preparando flyer':'Gerando prévias'});
     const items=[];
+    let photoAttempted=0;
     try {
+      const imageUpdates=new Map();
+      if(cfg.socialMediaFlyer&&!comboDeal){
+        const missingPhotos=products.filter(product=>!product.image);let lastRequest=0;
+        photoAttempted=missingPhotos.length;
+        const waitForApi=async()=>{if(signal.cancelled)throw Error('cancelled');const delay=Math.max(0,6500-(Date.now()-lastRequest));if(delay)await new Promise(resolve=>setTimeout(resolve,delay));if(signal.cancelled)throw Error('cancelled');lastRequest=Date.now();};
+        if(missingPhotos.length)setJob({done:0,total:missingPhotos.length,label:'Buscando fotos grátis'});
+        for(const [index,product] of missingPhotos.entries()){
+          if(signal.cancelled){notify('Geração cancelada.');return;}
+          const updated=await findProductPhoto(product,waitForApi);
+          if(updated.image)imageUpdates.set(product.id,updated);
+          setJob({done:index+1,total:missingPhotos.length,label:'Buscando fotos grátis'});
+        }
+        if(imageUpdates.size)snapshot=snapshot.map(product=>({...product,...(imageUpdates.get(product.id)||{})}));
+      }
       for(let i=0;i<snapshot.length;i+=20){
         if(signal.cancelled){notify('Geração cancelada.');return;}
         items.push(...snapshot.slice(i,i+20).map(p=>posterFromProduct(p,comboDeal?{...template,photo:false}:template,config)));
-        setJob({done:items.length,total:snapshot.length});
+        setJob({done:items.length,total:snapshot.length,label:'Montando flyer'});
         await nextFrame();
       }
       if(signal.cancelled)return;
       const batch={id:id(),kind,name:cfg.name.trim()||(comboDeal?snapshot[0].name:kind==='leaflet'?'Encarte promocional':'Lote de cartazes'),created:now(),config,items};
       const status=kind==='leaflet'?(cfg.socialMediaFlyer?'Flyer digital gerado':'Encarte gerado'):'Cartazes gerados';
-      if(await commit({...data,batches:[batch,...data.batches],events:[event(status,batch.name+' · '+(comboDeal?'1 combo':items.length+' produtos'),cfg.store),...data.events]})){
+      const savedData=imageUpdates.size?{...data,products:data.products.map(product=>imageUpdates.get(product.id)||product)}:data;
+      if(await commit({...savedData,batches:[batch,...savedData.batches],events:[event(status,batch.name+' · '+(comboDeal?'1 combo':items.length+' produtos'),cfg.store),...savedData.events]})){
         onGenerate(batch);
-        notify(status+'.');
+        notify(status+'.'+(photoAttempted?` ${imageUpdates.size} foto(s) encontrada(s) automaticamente; ${photoAttempted-imageUpdates.size} sem imagem disponível.`:''));
       }
     } finally {token.current=null;setJob(null);}
   }
@@ -131,7 +147,7 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
     </div>}
     <div className="generatorActions">
       {error&&<div className="inlineError" role="alert">{error}</div>}
-      {job&&<div className="progress"><progress value={job.done} max={job.total}/><span>{job.done} / {job.total}</span></div>}
+      {job&&<div className="progress"><progress value={job.done} max={Math.max(1,job.total)}/><span>{job.label} · {job.done} / {job.total}</span></div>}
       {job&&<Button icon={X} onClick={()=>{token.current.cancelled=true;}}>Cancelar</Button>}
       <Button icon={Sparkles} variant="primary" disabled={!selected.size||!!job} onClick={generate}>{job?'Gerando prévias…':comboDeal?'Gerar combo':cfg.socialMediaFlyer?'Criar flyer Full HD':'Gerar prévias'}{selected.size?' ('+selected.size+')':''}</Button>
     </div>
