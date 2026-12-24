@@ -8,8 +8,8 @@ import { download, nextFrame, renderExports, splitPages } from '@/lib/graphic.mj
 import {templateFormat} from '@/lib/template-art.mjs';
 import { composePrint, defaultPrint, printGeometry } from '@/lib/printing.mjs';
 
-export const defaultConfig = (kind,store='') => ({kind,store,dynamic:'Preço único',template:builtins[0].id,format:'A4',landscape:false,
-  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',descriptionColor:'',priceColor:'#e52421',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:6});
+export const defaultConfig = (kind,store='') => ({kind,store,dynamic:'Preço único',template:builtins[0].id,format:kind==='leaflet'?'Instagram Story':'A4',landscape:false,
+  width:210,height:297,unit:'mm',name:'',start:'',end:'',descFont:'',priceFont:'',descriptionColor:'',priceColor:'#e52421',splashPrice:false,splashDesc:false,shape:splashes[0],color:'#ffad24',perPage:6,socialMediaFlyer:kind==='leaflet',socialTheme:'vermelho-amarelo'});
 export function Generator({kind,data,commit,requireAccount,notify,go,selection,selectionBatch,initialTemplate,onGenerate}) {
   const [requested,setCfg]=useState(()=>({...defaultConfig(kind),template:initialTemplate||builtins[0].id}));
   const [selected,setSelected]=useState(new Set(selection));
@@ -40,6 +40,7 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
     let config,snapshot;
     try {
       config={...cfg,...dimensions(cfg),storeName:data.stores.find(s=>s.id===cfg.store)?.name||data.company?.name||'',
+        companyName:data.company?.name||'',storeAddress:data.company?.address||'',
         start:parseDate(cfg.start),end:parseDate(cfg.end)};
       if(config.start && config.end && config.start>config.end)throw Error('Validade inicial posterior à final.');
       if(kind==='leaflet'&&comboDeal)config.perPage=1;
@@ -63,23 +64,26 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
       }
       if(signal.cancelled)return;
       const batch={id:id(),kind,name:cfg.name.trim()||(comboDeal?snapshot[0].name:kind==='leaflet'?'Encarte promocional':'Lote de cartazes'),created:now(),config,items};
-      const status=kind==='leaflet'?'Encarte gerado':'Cartazes gerados';
+      const status=kind==='leaflet'?(cfg.socialMediaFlyer?'Flyer digital gerado':'Encarte gerado'):'Cartazes gerados';
       if(await commit({...data,batches:[batch,...data.batches],events:[event(status,batch.name+' · '+(comboDeal?'1 combo':items.length+' produtos'),cfg.store),...data.events]})){
         onGenerate(batch);
         notify(status+'.');
       }
     } finally {token.current=null;setJob(null);}
   }
-  return <><PageHeading title={kind==='leaflet'?'Criar encartes':'Criar cartazes'} subtitle={kind==='leaflet'?'Distribua produtos automaticamente em páginas promocionais.':'Escolha os produtos e personalize sua próxima oferta.'}>
+  return <><PageHeading title={kind==='leaflet'?'Criar flyers e encartes':'Criar cartazes'} subtitle={kind==='leaflet'?'Monte artes para redes sociais ou páginas de ofertas para impressão.':'Escolha os produtos e personalize sua próxima oferta.'}>
     <Button icon={FileSpreadsheet} onClick={()=>go('import')}>Importar planilha</Button>
   </PageHeading>
-  <section className="panel generatorPanel"><div className="section-heading"><div><h2>Configuração do {kind==='leaflet'?'encarte':'lote'}</h2><p>Escolha um modelo, um formato e as condições da oferta.</p></div><div className="tileIcon blue"><Sparkles size={21}/></div></div>
+  <section className="panel generatorPanel"><div className="section-heading"><div><h2>Configuração do {kind==='leaflet'?'flyer / encarte':'lote'}</h2><p>Escolha um tema pronto, um formato e as condições da oferta.</p></div><div className="tileIcon blue"><Sparkles size={21}/></div></div>
+    {kind==='leaflet'&&<div className="socialFlyerSetup"><div><strong>Flyer para redes sociais</strong><p>Cria páginas promocionais completas em Full HD, com fotos, preços e tema pronto.</p></div><Check checked={cfg.socialMediaFlyer} onChange={e=>patch({socialMediaFlyer:e.target.checked,format:e.target.checked?(cfg.format==='A4'?'Instagram Story':cfg.format):'A4'})}>Ativar flyer digital</Check>
+      {cfg.socialMediaFlyer&&<Field label="Tema visual"><Select value={cfg.socialTheme} onChange={socialTheme=>patch({socialTheme})} options={[{value:'vermelho-amarelo',label:'Baratão · vermelho e amarelo'},{value:'azul-mais',label:'Mais barato · azul vibrante'},{value:'laranja-semana',label:'Ofertas da semana · laranja'},{value:'verde-economia',label:'Economia · verde e dourado'},{value:'preto-premium',label:'Black Friday · preto e ouro'}]}/></Field>}
+    </div>}
     <div className="formGrid three">
       <Field label="Nome"><input value={cfg.name} onChange={e=>patch({name:e.target.value})} maxLength={120} placeholder={kind==='leaflet'?'Ex.: Festival de ofertas':'Ex.: Ofertas da semana'}/></Field>
       <Field label="Loja"><Select options={storeOptions(data)} value={cfg.store} onChange={store=>patch({store})} placeholder="Todas as lojas"/></Field>
-      <Field label="Modelo"><Select options={templates.map(t=>({value:t.id,label:t.name}))} value={cfg.template} onChange={template=>patch({template})}/></Field>
+      {!cfg.socialMediaFlyer&&<Field label="Modelo"><Select options={templates.map(t=>({value:t.id,label:t.name}))} value={cfg.template} onChange={template=>patch({template})}/></Field>}
       <Field label="Dinâmica promocional"><Select options={dynamics} value={cfg.dynamic} onChange={dynamic=>patch({dynamic})}/></Field>
-      <Field label="Formato"><Select options={[...Object.keys(formats),'Personalizado']} value={cfg.format} disabled={!!template.artwork} onChange={format=>patch({format})}/></Field>
+      <Field label="Formato"><Select options={[...Object.keys(formats),'Personalizado']} value={cfg.format} disabled={!!template.artwork&&!cfg.socialMediaFlyer} onChange={format=>patch({format})}/></Field>
       <Field label="Orientação"><Select options={template.artwork?['Retrato','Paisagem']:['Padrão do formato','Invertida']} disabled={!!template.artwork}
         value={template.artwork?(cfg.landscape?'Paisagem':'Retrato'):(cfg.landscape?'Invertida':'Padrão do formato')} onChange={value=>patch({landscape:value==='Invertida'})}/></Field>
       {cfg.format==='Personalizado'&&<>
@@ -113,7 +117,7 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
       </div>
       {quantityDeal&&promo.payment==='units'&&<p className="artworkDetail">Exemplo: leve 3, pague 2. O total usa o preço unitário exibido no catálogo.</p>}
     </div>}
-    {template.artwork&&<p className="artworkHint">Este modelo mantém o A4 na orientação definida em Templates. A imagem inteira aparece na exportação.</p>}
+    {template.artwork&&!cfg.socialMediaFlyer&&<p className="artworkHint">Este modelo mantém o A4 na orientação definida em Templates. A imagem inteira aparece na exportação.</p>}
     <div className="groupChecks inlineChecks"><Check checked={cfg.splashPrice} onChange={e=>patch({splashPrice:e.target.checked})}>Splash atrás do preço</Check><Check checked={cfg.splashDesc} onChange={e=>patch({splashDesc:e.target.checked})}>Splash atrás da descrição</Check><input type="color" aria-label="Cor do splash" disabled={cfg.shape===brushSplash} value={cfg.color} onChange={e=>patch({color:e.target.value})}/></div>
   </section>
   <section className="panel tablePanel module-section"><div className="section-heading padded"><div><h2>Selecionar produtos</h2><p>Selecione produtos do catálogo ou filtre por uma importação.</p></div>{!data.products.length&&<Button icon={Plus} onClick={()=>go('products')}>Abrir catálogo</Button>}</div>
@@ -129,7 +133,7 @@ export function Generator({kind,data,commit,requireAccount,notify,go,selection,s
       {error&&<div className="inlineError" role="alert">{error}</div>}
       {job&&<div className="progress"><progress value={job.done} max={job.total}/><span>{job.done} / {job.total}</span></div>}
       {job&&<Button icon={X} onClick={()=>{token.current.cancelled=true;}}>Cancelar</Button>}
-      <Button icon={Sparkles} variant="primary" disabled={!selected.size||!!job} onClick={generate}>{job?'Gerando prévias…':comboDeal?'Gerar combo':'Gerar prévias'}{selected.size?' ('+selected.size+')':''}</Button>
+      <Button icon={Sparkles} variant="primary" disabled={!selected.size||!!job} onClick={generate}>{job?'Gerando prévias…':comboDeal?'Gerar combo':cfg.socialMediaFlyer?'Criar flyer Full HD':'Gerar prévias'}{selected.size?' ('+selected.size+')':''}</Button>
     </div>
   </section></>;
 }
@@ -235,7 +239,7 @@ export function Gallery({batch,data,commit,notify,onBatch,dirty,storeDraft,go}) 
   const [printPreview,setPrintPreview]=useState(null);
   const printUrl=printPreview?.url;
   useEffect(()=>()=>{if(printUrl)setTimeout(()=>URL.revokeObjectURL(printUrl),10000);},[printUrl]);
-  const [mode,setMode]=useState('PDF');
+  const [mode,setMode]=useState(()=>config.socialMediaFlyer?'PNG':'PDF');
   const [printOptions,setPrintOptions]=useState(defaultPrint);
   const [resolution,setResolution]=useState('150');
   const [working,setWorking]=useState(null);

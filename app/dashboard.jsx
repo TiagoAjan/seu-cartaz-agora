@@ -14,7 +14,7 @@ export function HeroArt() {
 const quick = [
   {name:'Cadastrar produto',detail:'Adicione um item ao catálogo',icon:Package,key:'products',tone:'blue'},
   {name:'Importar planilha',detail:'Envie um arquivo XLS, XLSX ou CSV',icon:FileSpreadsheet,key:'import',tone:'green'},
-  {name:'Criar encarte',detail:'Organize ofertas em páginas',icon:PanelsTopLeft,key:'leaflets',tone:'orange'},
+  {name:'Criar flyer / encarte',detail:'Publique ofertas em PNG ou JPG',icon:PanelsTopLeft,key:'leaflets',tone:'orange'},
   {name:'Histórico de impressão',detail:'Consulte suas solicitações',icon:Printer,key:'printing',tone:'violet'}
 ];
 export default function Dashboard({data,user,go,useTemplate,filter,setFilter,store,setStore,openProduct}) {
@@ -78,8 +78,8 @@ export default function Dashboard({data,user,go,useTemplate,filter,setFilter,sto
       <div className="quickGrid">{quick.map(({name,detail,icon:Icon,key,tone})=><button type="button" className="quick" key={key} onClick={()=>key==='products'?openProduct():go(key)}><div className={'tileIcon '+tone}><Icon size={19}/></div><div><strong>{name}</strong><small>{detail}</small></div><ChevronRight size={17}/></button>)}</div>
     </section>
     <section className="module-section">
-      <div className="section-heading"><div><h2>Comece com um modelo</h2><p>Escolha uma arte e adapte às suas ofertas.</p></div><Button icon={LayoutGrid} onClick={()=>go('templates')}>Ver modelos</Button></div>
-      <div className="templateGrid">{builtins.slice(0,4).map((t,index)=><TemplateCard key={t.id} template={t} index={index} onUse={useTemplate}/>)}</div>
+      <div className="section-heading"><div><h2>Comece com um modelo 3D</h2><p>Artes oficiais prontas para adaptar às ofertas da sua loja.</p></div><Button icon={LayoutGrid} onClick={()=>go('templates')}>Ver todos os modelos</Button></div>
+      <div className="templateGrid">{builtins.filter(t=>t.official).slice(0,4).map((t,index)=><TemplateCard key={t.id} template={t} index={index} onUse={useTemplate}/>)}</div>
     </section>
     <section className="dashboardBottom">
       <article className="panel"><div className="section-heading"><div><h2>Produção de cartazes</h2><p>Últimos 7 dias</p></div><div className="tileIcon blue"><TrendingUp size={19}/></div></div>
