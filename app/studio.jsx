@@ -46,6 +46,31 @@ function Login({onClose,onLogin,cloud}) {
     </form>
   </div></Modal>;
 }
+function PasswordRecovery({token,onClose,onComplete}) {
+  const [password,setPassword]=useState('');
+  const [confirmation,setConfirmation]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function submit(e) {
+    e.preventDefault();setError('');
+    if(password!==confirmation){setError('As senhas não são iguais.');return;}
+    setBusy(true);
+    try {
+      await request({action:'updatePassword',recoveryToken:token,password});
+      onComplete();
+    } catch(error) {setError(error.message);}
+    finally {setBusy(false);}
+  }
+  return <Modal title="Criar nova senha" onClose={onClose}>
+    <form onSubmit={submit}>
+      <p className="muted">Defina uma senha nova para acessar sua conta.</p>
+      {error&&<p className="inlineError" role="alert">{error}</p>}
+      <Field label="Nova senha"><input type="password" autoComplete="new-password" minLength={8} maxLength={200} required autoFocus value={password} onChange={e=>setPassword(e.target.value)}/></Field>
+      <Field label="Confirme a senha"><input type="password" autoComplete="new-password" minLength={8} maxLength={200} required value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></Field>
+      <Button icon={LogIn} type="submit" variant="primary" disabled={busy}>{busy?'Salvando…':'Salvar senha'}</Button>
+    </form>
+  </Modal>;
+}
 export default function Studio() {
   const [page,setPage]=useState('dashboard');
   const [data,setData]=useState(empty);
@@ -56,6 +81,7 @@ export default function Studio() {
   const [collapsed,setCollapsed]=useState(false);
   const [mobile,setMobile]=useState(false);
   const [login,setLogin]=useState(false);
+  const [recovery,setRecovery]=useState('');
   const [notices,setNotices]=useState(false);
   const [account,setAccount]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -80,15 +106,26 @@ export default function Studio() {
     setRevision(payload.revision||0);
   }
   useEffect(()=>{
+    function checkRecoveryLink() {
+      const fragment=new URLSearchParams(window.location.hash.slice(1));
+      if(fragment.get('type')==='recovery') {
+        const token=fragment.get('access_token');
+        window.history.replaceState(null,'',window.location.pathname+window.location.search+window.location.hash.split('type=recovery')[0]);
+        if(token)setRecovery(token);
+        else notify('O link de redefinição está incompleto. Solicite um novo link.');
+      }
+    }
     function hash(){
       const path=window.location.hash.slice(1);
       if(labels[path]||!path)setPage(path||'dashboard');
     }
     hash();
+    checkRecoveryLink();
     window.addEventListener('hashchange',hash);
     setTheme(localStorage.getItem('sca-theme')==='dark'?'dark':'light');
     request().then(hydrate).catch(error=>notify(error.message||'Não foi possível conectar ao servidor.',true)).finally(()=>setLoading(false));
-    return ()=>{window.removeEventListener('hashchange',hash);clearTimeout(timer.current);};
+    window.addEventListener('hashchange',checkRecoveryLink);
+    return ()=>{window.removeEventListener('hashchange',hash);window.removeEventListener('hashchange',checkRecoveryLink);clearTimeout(timer.current);};
   },[]);
   useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('sca-theme',theme);},[theme]);
   function go(key,keep=false){
@@ -117,9 +154,9 @@ export default function Studio() {
     finally{saving.current=false;setBusy(false);}
   }
   function openProduct(value={}){if(requireAccount())setProduct(value);}
-  function pick(selected,importId='',template=''){
+  function pick(selected,importId='',template='',kind='posters'){
     setGeneration(old=>({key:old.key+1,selection:[...selected],importId,template}));
-    go('posters',true);
+    go(kind,true);
   }
   function useTemplate(template){pick(new Set(),'',template.id);}
   function storeDraft(value,clear=false){
@@ -190,6 +227,7 @@ export default function Studio() {
       {['users','settings','admin'].includes(page)&&<Account {...shared} section={page} theme={theme} setTheme={setTheme} signOut={signOut}/>}
     </main></div>
     {login&&<Login cloud={cloud} onClose={()=>setLogin(false)} onLogin={payload=>{hydrate(payload);setLogin(false);notify('Bem-vindo, '+payload.user.name.split(' ')[0]+'.');}}/>}
+    {recovery&&<PasswordRecovery token={recovery} onClose={()=>setRecovery('')} onComplete={()=>{setRecovery('');notify('Senha alterada. Agora entre com a nova senha.');}}/>}
     {product&&<ProductForm product={product} data={data} defaultStore={store} commit={commit} notify={notify} onClose={()=>setProduct(null)}/>}
     {toast&&<div className={'toast '+(toast.error?'bad':'')} role={toast.error?'alert':'status'}>{toast.error?<CircleAlert size={21}/>:<CircleCheck size={21}/>}<span>{toast.message}</span><IconButton icon={X} label="Dispensar aviso" onClick={()=>setToast(null)}/></div>}
   </div>;
